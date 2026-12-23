@@ -1,0 +1,8 @@
+services:
+  bank2actual:
+    build: .
+    image: bank2actual:latest
+    container_name: bank2actual
+    ports:
+      - "8095:80"
+    restart: unless-stopped
