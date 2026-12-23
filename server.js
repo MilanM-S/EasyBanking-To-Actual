@@ -55,6 +55,7 @@ http.createServer(async (req, res) => {
   const send = (code, type, data) => { res.writeHead(code, { 'Content-Type': type }); res.end(data); };
   try {
     if (req.method === 'GET' && req.url === '/') return send(200, 'text/html; charset=utf-8', fs.readFileSync(__dirname + '/index.html'));
+    if (req.method === 'GET' && req.url === '/icon.svg') return send(200, 'image/svg+xml', fs.readFileSync(__dirname + '/icon.svg'));
     // Requiring JSON stops other websites from posting to this app through your browser.
     if (req.method === 'POST' && req.headers['content-type'] !== 'application/json') return send(415, 'text/plain', 'JSON only');
     let raw = '';

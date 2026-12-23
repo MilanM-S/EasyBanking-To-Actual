@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
 <title>EasyBanking To Actual</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#eef2f0,#14201d);--card:light-dark(#fff,#1c2b27);--ink:light-dark(#17302a,#e4efeb);--line:light-dark(#c5d3ce,#34483f);--go:light-dark(#0b6e55,#62d0ad);--neg:light-dark(#a3342c,#ff9d94)}
@@ -11,6 +12,8 @@ h1{font-size:1.8rem;margin:0 0 .25rem}
 #drop{display:block;margin:1.5rem 0;padding:2.5rem 1rem;text-align:center;border:2px dashed var(--go);border-radius:8px;background:var(--card);cursor:pointer}
 td input{font:inherit;width:100%;min-width:12rem;box-sizing:border-box}
 input.miss{border:2px solid var(--neg)}
+td button.more{display:block;padding:0;background:none;color:var(--go);font-weight:400;font-size:.85rem;text-decoration:underline}
+td.details,td.details:last-child{text-align:left;white-space:normal;overflow-wrap:anywhere}
 button{font:inherit;font-weight:600;padding:.6rem 1.2rem;border:0;border-radius:6px;background:var(--go);color:var(--bg);cursor:pointer}
 .scroll{overflow-x:auto;margin-top:1rem}
 table{width:100%;border-collapse:collapse;background:var(--card);font-size:.9rem}
@@ -113,7 +116,19 @@ if(typeof document!=='undefined'){
     ['Date','Bank name','Payee','Notes','Amount'].forEach(v=>h.appendChild(document.createElement('th')).textContent=v);
     result.out.forEach(r=>{
       const tr=t.insertRow();
-      tr.insertCell().textContent=r.Date;tr.insertCell().textContent=r.Bank;
+      tr.insertCell().textContent=r.Date;
+      const bank=tr.insertCell();bank.textContent=r.Bank;
+      const more=bank.appendChild(document.createElement('button'));
+      more.className='more';more.textContent='Details';more.setAttribute('aria-expanded','false');
+      more.onclick=()=>{
+        const open=more.getAttribute('aria-expanded')==='true';
+        if(open)tr.nextSibling.remove();
+        else{
+          const d=document.createElement('tr'),c=d.appendChild(document.createElement('td'));
+          c.colSpan=5;c.className='details';c.textContent=r.Details||'No details for this transaction.';tr.after(d);
+        }
+        more.setAttribute('aria-expanded',String(!open));
+      };
       const p=field(tr,r.Payee,'Payee for '+r.Bank);p.className='p';p.setAttribute('list','list');p.placeholder='Which payee?';
       p.onchange=()=>{
         const v=p.value.trim();
