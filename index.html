@@ -10,10 +10,20 @@
 body{margin:0 auto;max-width:60rem;padding:2rem 1rem;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 h1{font-size:1.8rem;margin:0 0 .25rem}
 #drop{display:block;margin:1.5rem 0;padding:2.5rem 1rem;text-align:center;border:2px dashed var(--go);border-radius:8px;background:var(--card);cursor:pointer}
-td input{font:inherit;width:100%;min-width:12rem;box-sizing:border-box}
+td input:not([type=checkbox]){font:inherit;width:100%;min-width:12rem;box-sizing:border-box}
 input.miss{border:2px solid var(--neg)}
 td button.more{display:block;padding:0;background:none;color:var(--go);font-weight:400;font-size:.85rem;text-decoration:underline}
 td.details,td.details:last-child{text-align:left;white-space:normal;overflow-wrap:anywhere}
+header{display:flex;align-items:center;gap:.5rem}
+header h1{margin-right:auto}
+.icon{display:grid;place-items:center;flex:none;width:2.5rem;height:2.5rem;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--ink)}
+.icon svg{width:1.4rem;height:1.4rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#conn.ok{color:var(--go);border-color:var(--go)}
+#conn.wait{opacity:.5}
+#conn.fail{color:var(--neg);border-color:var(--neg)}
+dialog{max-width:36rem;width:calc(100% - 3rem);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+dialog input,dialog select{font:inherit;max-width:100%}
+tr.off{opacity:.45}
 button{font:inherit;font-weight:600;padding:.6rem 1.2rem;border:0;border-radius:6px;background:var(--go);color:var(--bg);cursor:pointer}
 .scroll{overflow-x:auto;margin-top:1rem}
 table{width:100%;border-collapse:collapse;background:var(--card);font-size:.9rem}
@@ -23,14 +33,13 @@ td:last-child,th:last-child{text-align:right;white-space:nowrap;font-variant-num
 </style>
 </head>
 <body>
-<h1>EasyBanking To Actual</h1>
+<header><h1>EasyBanking To Actual</h1>
+<span id="conn" class="icon wait" role="img" aria-label="Connecting to Actual" title="Connecting to Actual"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500"/></svg></span>
+<button id="gear" class="icon" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.200"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg></button></header>
 <p>Payees, accounts and saved choices come from your own server.</p>
 <label id="drop">Drop your bank export here, or choose a file<br><input id="file" type="file" accept=".csv"></label>
 <p><label>Import into <select id="account"></select></label></p>
-<details><summary>My own accounts (become transfers)</summary>
-<div id="own"></div>
-<p><input id="iban" placeholder="IBAN or exact bank name" aria-label="IBAN or exact bank name" size="40"> <select id="target" aria-label="Actual account"></select> <button id="add">Add account</button></p>
-</details>
+
 <label><input id="full" type="checkbox"> Put the full bank details in notes</label>
 <p id="status" role="status"></p>
 <button id="send" hidden>Import into Actual</button>
@@ -38,6 +47,14 @@ td:last-child,th:last-child{text-align:right;white-space:nowrap;font-variant-num
 <button id="keep" hidden>Use bank names for the rest</button>
 <button id="forget">Forget saved choices</button>
 <datalist id="list"></datalist>
+<dialog id="settings" aria-label="Settings">
+<h2>My own accounts</h2>
+<p>Matching transactions become transfers.</p>
+<div id="own"></div>
+<p><input id="iban" placeholder="IBAN or exact bank name" aria-label="IBAN or exact bank name" size="40"> <select id="target" aria-label="Actual account"></select> <button id="add">Add account</button></p>
+<p id="ownmsg" role="status"></p>
+<form method="dialog"><button>Close</button></form>
+</dialog>
 <div class="scroll"><table id="preview"></table></div>
 <script>
 // --- conversion ---
@@ -114,6 +131,8 @@ function match(bank,payees,saved){
 if(typeof document!=='undefined'){
   const $=id=>document.getElementById(id);let file,result;
   let payees=[],saved={},ready=false,own={},accounts=[];
+  const conn=(state,text)=>{const c=$('conn');c.className='icon '+state;c.title=text;c.setAttribute('aria-label',text)};
+  $('gear').onclick=()=>$('settings').showModal();
   const iban=s=>s.replace(/\s/g,'').toUpperCase();
   const accountName=id=>accounts.find(a=>a.id===id)?.name;
   function apply(){
@@ -137,13 +156,13 @@ if(typeof document!=='undefined'){
   }
   async function setOwn(n,id){
     try{own=await call('/api/own',{changes:{[n]:id}});showOwn();if(result)apply()}
-    catch(e){$('status').textContent='Account not saved: '+e.message}
+    catch(e){$('ownmsg').textContent='Account not saved: '+e.message}
   }
   $('add').onclick=()=>{
     const typed=$('iban').value.trim(),isIban=/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(iban(typed));
     const n=isIban?iban(typed):'name:'+typed;
-    if(!typed||!$('target').value){$('status').textContent='Enter an IBAN or exact bank name and choose its Actual account.';return}
-    $('iban').value='';setOwn(n,$('target').value);
+    if(!typed||!$('target').value){$('ownmsg').textContent='Enter an IBAN or exact bank name and choose its Actual account.';return}
+    $('iban').value='';$('ownmsg').textContent='';setOwn(n,$('target').value);
   };
   async function call(url,body){
     const r=await fetch(url,body&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -156,9 +175,9 @@ if(typeof document!=='undefined'){
     $('list').replaceChildren(...all.map(p=>new Option(p)));
   }
   function status(){
-    const open=result.out.filter(r=>!r.Payee).length;
-    $('status').textContent=`${result.out.length} transactions, ${result.skipped} skipped (not completed). `+(open?`${open} still need a payee (red boxes).`:'All have a payee.')+(result.accounts.length>1?' Warning: this file mixes accounts. Export one account at a time.':'');
-    $('save').hidden=!result.out.length;$('save').disabled=!!open;$('send').hidden=!result.out.length;$('send').disabled=!!open||!ready||result.accounts.length>1;$('keep').hidden=!open;
+    const chosen=result.out.filter(r=>!r.skip),open=chosen.filter(r=>!r.Payee).length;
+    $('status').textContent=`${chosen.length} of ${result.out.length} transactions selected, ${result.skipped} skipped (not completed). `+(open?`${open} still need a payee (red boxes).`:'All have a payee.')+(result.accounts.length>1?' Warning: this file mixes accounts. Export one account at a time.':'');
+    $('save').hidden=!result.out.length;$('save').disabled=!!open||!chosen.length;$('send').hidden=!result.out.length;$('send').disabled=!chosen.length||!!open||!ready||result.accounts.length>1;$('keep').hidden=!open;
     document.querySelectorAll('input.p').forEach((el,i)=>{el.value=result.out[i].Payee;el.classList.toggle('miss',!el.value)});
   }
   function field(tr,value,label){
@@ -168,9 +187,13 @@ if(typeof document!=='undefined'){
   function draw(){
     const t=$('preview');t.replaceChildren();
     const h=t.insertRow();
-    ['Date','Bank name','Payee','Notes','Amount'].forEach(v=>h.appendChild(document.createElement('th')).textContent=v);
+    ['','Date','Bank name','Payee','Notes','Amount'].forEach(v=>h.appendChild(document.createElement('th')).textContent=v);
     result.out.forEach(r=>{
       const tr=t.insertRow();
+      const box=tr.insertCell().appendChild(document.createElement('input'));
+      box.type='checkbox';box.checked=!r.skip;box.setAttribute('aria-label','Include '+r.Bank+' '+r.Amount);
+      tr.className=r.skip?'off':'';
+      box.onchange=()=>{r.skip=!box.checked;tr.className=r.skip?'off':'';status()};
       tr.insertCell().textContent=r.Date;
       const bank=tr.insertCell();bank.textContent=r.Bank;
       const more=bank.appendChild(document.createElement('button'));
@@ -180,7 +203,7 @@ if(typeof document!=='undefined'){
         if(open)tr.nextSibling.remove();
         else{
           const d=document.createElement('tr'),c=d.appendChild(document.createElement('td'));
-          c.colSpan=5;c.className='details';c.textContent=r.Details||'No details for this transaction.';tr.after(d);
+          c.colSpan=6;c.className='details';c.textContent=r.Details||'No details for this transaction.';tr.after(d);
         }
         more.setAttribute('aria-expanded',String(!open));
       };
@@ -213,22 +236,22 @@ if(typeof document!=='undefined'){
   $('send').onclick=async()=>{
     const account=$('account').selectedOptions[0];
     if(!account.value){$('status').textContent='Choose the account to import into first.';return}
-    if(!confirm(`Import ${result.out.length} transactions into ${account.text}?`))return;
+    if(!confirm(`Import ${result.out.filter(r=>!r.skip).length} transactions into ${account.text}?`))return;
     $('send').disabled=true;$('status').textContent='Importing…';
     try{
-      const d=await call('/api/import',{account:account.value,rows:result.out});
+      const d=await call('/api/import',{account:account.value,rows:result.out.filter(r=>!r.skip)});
       $('status').textContent=`Done: ${d.added} added, ${d.updated} matched existing transactions.`;
     }catch(e){$('status').textContent='Import failed: '+e.message;$('send').disabled=false}
   };
   (async()=>{
-    $('status').textContent='Connecting to Actual…';
+    
     try{
       const d=await call('/api/state');payees=d.payees;saved=d.saved;own=d.own;accounts=d.accounts;ready=true;
       $('account').replaceChildren(new Option('Choose an account',''),...d.accounts.map(a=>new Option(a.name,a.id)));
       $('target').replaceChildren(new Option('Actual account',''),...d.accounts.map(a=>new Option(a.name,a.id)));
-      showOwn();options();$('status').textContent='Connected to Actual.';
+      showOwn();options();conn('ok','Connected to Actual');
       if(file)run();
-    }catch(e){$('status').textContent='Cannot reach Actual: '+e.message}
+    }catch(e){conn('fail','Not connected to Actual');$('status').textContent='Cannot reach Actual: '+e.message}
   })();
   const pick=f=>{file=f;run()};
   $('file').onchange=e=>pick(e.target.files[0]);
@@ -237,7 +260,7 @@ if(typeof document!=='undefined'){
   ondrop=e=>{e.preventDefault();pick(e.dataTransfer.files[0])};
   $('save').onclick=()=>{
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([toCSV(result.out)],{type:'text/csv'}));
+    a.href=URL.createObjectURL(new Blob([toCSV(result.out.filter(r=>!r.skip))],{type:'text/csv'}));
     a.download=file.name.replace(/\.csv$/i,'')+'_actual.csv';a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   };
