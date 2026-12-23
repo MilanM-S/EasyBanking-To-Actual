@@ -1,7 +1,11 @@
 # EasyBanking To Actual
 
-Converts a PNB Paribas Fortis/Hello Bank Easy Banking export (semicolon separated) into a CSV for Actual Budget.
-Conversion happens in the browser.
+Converts a Dutch-language Belgian bank export (semicolon separated) into a CSV for Actual Budget.
+Conversion happens in the browser. Never commit real bank exports to this repository.
+
+## Payees and notes
+Export your payees from Actual and load the file once. Clear matches are filled in; you choose the rest.
+Your choices are remembered in this browser (per address), not on the server. Notes can be edited before downloading.
 
 ## 1. Publish with GitHub
 1. Create a repository, for example `easybanking-to-actual`, with `main` as its branch.
