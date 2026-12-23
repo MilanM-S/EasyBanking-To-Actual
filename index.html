@@ -29,7 +29,7 @@ td:last-child,th:last-child{text-align:right;white-space:nowrap;font-variant-num
 <p><label>Import into <select id="account"></select></label></p>
 <details><summary>My own accounts (become transfers)</summary>
 <div id="own"></div>
-<p><input id="iban" placeholder="Account number (IBAN)" aria-label="Account number"> <select id="target" aria-label="Actual account"></select> <button id="add">Add account</button></p>
+<p><input id="iban" placeholder="IBAN or exact bank name" aria-label="IBAN or exact bank name" size="40"> <select id="target" aria-label="Actual account"></select> <button id="add">Add account</button></p>
 </details>
 <label><input id="full" type="checkbox"> Put the full bank details in notes</label>
 <p id="status" role="status"></p>
@@ -54,7 +54,27 @@ function parseCSV(text,sep=';'){
   if(f||row.length){row.push(f);rows.push(row)}
   return rows.filter(r=>r.some(v=>v.trim()));
 }
+// Dutch-language Revolut export: comma separated, no account numbers or transaction IDs.
+function convertRevolut(text,full){
+  const [head,...data]=parseCSV(text,',');
+  const missing=['Type','Startdatum','Datum voltooid','Beschrijving','Bedrag','Kosten','Valuta','Status','Saldo'].filter(n=>!head.includes(n));
+  if(missing.length) throw new Error('This Revolut export is missing columns: '+missing.join(', '));
+  const out=[];let skipped=0;
+  data.forEach((r,i)=>{
+    const get=n=>(r[head.indexOf(n)]||'').trim();
+    if(get('Status')!=='VOLTOOID'){skipped++;return}
+    const date=get('Datum voltooid').slice(0,10),cents=Math.round(Number(get('Bedrag'))*100)-Math.round(Number(get('Kosten'))*100);
+    if(!/^\d{4}-\d\d-\d\d$/.test(date)||!get('Bedrag')||!Number.isFinite(cents)) throw new Error('Unreadable date or amount on line '+(i+2));
+    if(get('Valuta')!=='EUR') throw new Error('Only euro transactions are supported (line '+(i+2)+').');
+    const bank=get('Beschrijving')||get('Type'),amount=(cents/100).toFixed(2);
+    const details=head.map(n=>n+': '+get(n)).join(' | ');
+    out.push({Counter:'',Ref:['revolut',get('Startdatum'),amount,get('Saldo'),bank].join(':'),Bank:bank,Memo:'',Details:details,Date:date,Payee:bank,Notes:full?details:'',Amount:amount});
+  });
+  return {out,skipped,accounts:['Revolut']};
+}
 function convert(text,full){
+  const first=text.replace(/^\uFEFF/,'').split('\n')[0];
+  if(first.includes('Beschrijving')&&first.includes('Startdatum')) return convertRevolut(text.replace(/^\uFEFF/,''),full);
   const [head,...data]=parseCSV(text.replace(/^\uFEFF/,''));
   const need=['Uitvoeringsdatum','Bedrag','Naam van de tegenpartij','Mededeling','Details','Type verrichting','Status','Rekeningnummer'];
   const missing=need.filter(n=>!head||!head.includes(n));
@@ -98,17 +118,19 @@ if(typeof document!=='undefined'){
   const accountName=id=>accounts.find(a=>a.id===id)?.name;
   function apply(){
     result.out.forEach(r=>{
-      const to=own[iban(r.Counter)];
+      const to=own[iban(r.Counter)]||own['name:'+r.Bank];
       if(accountName(to)){r.TransferTo=to;r.Payee=accountName(to)}
       else if(r.TransferTo){delete r.TransferTo;r.Payee=match(r.Bank,payees,saved)}
     });
     const mine=result.accounts.length===1&&own[iban(result.accounts[0])];
+    const revolut=accounts.filter(a=>/revolut/i.test(a.name));
     if(accountName(mine))$('account').value=mine;
+    else if(result.accounts[0]==='Revolut'&&revolut.length===1)$('account').value=revolut[0].id;
     draw();
   }
   function showOwn(){
     $('own').replaceChildren(...Object.entries(own).map(([n,id])=>{
-      const p=document.createElement('p');p.textContent=`${n} is ${accountName(id)||'a missing account'} `;
+      const p=document.createElement('p');p.textContent=`${n.replace(/^name:/,'')} is ${accountName(id)||'a missing account'} `;
       const b=p.appendChild(document.createElement('button'));b.textContent='Remove';b.onclick=()=>setOwn(n,'');
       return p;
     }));
@@ -118,8 +140,9 @@ if(typeof document!=='undefined'){
     catch(e){$('status').textContent='Account not saved: '+e.message}
   }
   $('add').onclick=()=>{
-    const n=iban($('iban').value);
-    if(!/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(n)||!$('target').value){$('status').textContent='Enter a full IBAN and choose its Actual account.';return}
+    const typed=$('iban').value.trim(),isIban=/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/.test(iban(typed));
+    const n=isIban?iban(typed):'name:'+typed;
+    if(!typed||!$('target').value){$('status').textContent='Enter an IBAN or exact bank name and choose its Actual account.';return}
     $('iban').value='';setOwn(n,$('target').value);
   };
   async function call(url,body){
@@ -134,7 +157,7 @@ if(typeof document!=='undefined'){
   }
   function status(){
     const open=result.out.filter(r=>!r.Payee).length;
-    $('status').textContent=`${result.out.length} transactions, ${result.skipped} skipped (not accepted). `+(open?`${open} still need a payee (red boxes).`:'All have a payee.')+(result.accounts.length>1?' Warning: this file mixes accounts. Export one account at a time.':'');
+    $('status').textContent=`${result.out.length} transactions, ${result.skipped} skipped (not completed). `+(open?`${open} still need a payee (red boxes).`:'All have a payee.')+(result.accounts.length>1?' Warning: this file mixes accounts. Export one account at a time.':'');
     $('save').hidden=!result.out.length;$('save').disabled=!!open;$('send').hidden=!result.out.length;$('send').disabled=!!open||!ready||result.accounts.length>1;$('keep').hidden=!open;
     document.querySelectorAll('input.p').forEach((el,i)=>{el.value=result.out[i].Payee;el.classList.toggle('miss',!el.value)});
   }
@@ -177,6 +200,7 @@ if(typeof document!=='undefined'){
   const notes=()=>result.out.forEach(r=>{if(!r.edited)r.Notes=$('full').checked?r.Details:r.Memo});
   async function run(){
     if(!file)return;
+    $('account').value='';
     $('preview').replaceChildren();$('save').hidden=$('keep').hidden=$('send').hidden=true;
     try{
       result=convert(await decode(file),$('full').checked);
