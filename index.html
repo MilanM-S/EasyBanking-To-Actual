@@ -23,6 +23,7 @@ header h1{margin-right:auto}
 #conn.fail{color:var(--neg);border-color:var(--neg)}
 dialog{max-width:36rem;width:calc(100% - 3rem);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px}
 dialog input,dialog select{font:inherit;max-width:100%}
+label.each{display:block;font-size:.85rem;white-space:nowrap}
 tr.off{opacity:.45}
 button{font:inherit;font-weight:600;padding:.6rem 1.2rem;border:0;border-radius:6px;background:var(--go);color:var(--bg);cursor:pointer}
 .scroll{overflow-x:auto;margin-top:1rem}
@@ -116,7 +117,7 @@ const toCSV=rows=>['Date,Payee,Notes,Amount',...rows.map(r=>[r.Date,r.Payee,r.No
 const words=s=>s.normalize('NFD').replace(/[\u0300-\u036f'’]/g,'').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 // Returns a payee only when one is clearly the best, otherwise ''.
 function match(bank,payees,saved){
-  if(Object.hasOwn(saved,bank)) return saved[bank];
+  if(Object.hasOwn(saved,bank)) return saved[bank]==='*'?'':saved[bank]; // '*' = different each time
   const b=words(bank);let best='',score=0,tie=false;
   for(const p of payees){
     const w=words(p);if(!w.length)continue;
@@ -171,7 +172,7 @@ if(typeof document!=='undefined'){
   const remember=async body=>{try{saved=await call('/api/saved',body);options()}catch(e){$('status').textContent='Choice not saved: '+e.message}};
   const decode=async f=>{const b=await f.arrayBuffer();try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{return new TextDecoder('windows-1252').decode(b)}};
   function options(){
-    const all=[...new Set([...payees,...Object.values(saved)])].sort((a,b)=>a.localeCompare(b));
+    const all=[...new Set([...payees,...Object.values(saved).filter(v=>v!=='*')])].sort((a,b)=>a.localeCompare(b));
     $('list').replaceChildren(...all.map(p=>new Option(p)));
   }
   function status(){
@@ -211,11 +212,22 @@ if(typeof document!=='undefined'){
       if(r.TransferTo){p.disabled=true;p.title='Transfer to your own account'}
       p.onchange=()=>{
         const v=p.value.trim();
+        if(saved[r.Bank]==='*'){r.Payee=v;status();return}
         result.out.filter(x=>x.Bank===r.Bank&&!x.TransferTo).forEach(x=>x.Payee=v);
         status();remember({changes:{[r.Bank]:v}});
       };
       if(r.TransferTo)p.parentNode.append('Transfer');
       const n=field(tr,r.Notes,'Notes for '+r.Bank);n.oninput=()=>{r.Notes=n.value;r.edited=true};
+      if(!r.TransferTo){
+        const label=bank.appendChild(document.createElement('label')),each=label.appendChild(document.createElement('input'));
+        label.className='each';each.type='checkbox';each.checked=saved[r.Bank]==='*';label.append(' Different each time');
+        each.onchange=async()=>{
+          const on=each.checked;
+          if(on){saved[r.Bank]='*';result.out.forEach(x=>{if(x.Bank===r.Bank&&!x.TransferTo)x.Payee=''})}
+          else delete saved[r.Bank];
+          draw();await remember({changes:{[r.Bank]:on?'*':''}});
+        };
+      }
       const c=tr.insertCell();c.textContent=r.Amount;if(r.Amount[0]==='-')c.className='neg';
     });
     status();
