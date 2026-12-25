@@ -18,8 +18,11 @@ header{display:flex;align-items:center;gap:.5rem}
 header h1{margin-right:auto}
 .icon{display:grid;place-items:center;flex:none;width:2.5rem;height:2.5rem;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--ink)}
 .icon svg{width:1.4rem;height:1.4rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#conn{position:relative}
+#conn::after{content:attr(data-tip);position:absolute;top:calc(100% + .4rem);right:0;width:max-content;max-width:min(18rem,70vw);padding:.4rem .6rem;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font-size:.85rem;z-index:1;display:none}
+#conn:hover::after,#conn:focus::after{display:block}
+#conn.wait svg{opacity:.5}
 #conn.ok{color:var(--go);border-color:var(--go)}
-#conn.wait{opacity:.5}
 #conn.fail{color:var(--neg);border-color:var(--neg)}
 dialog{max-width:36rem;width:calc(100% - 3rem);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px}
 dialog input,dialog select{font:inherit;max-width:100%}
@@ -35,7 +38,7 @@ td:last-child,th:last-child{text-align:right;white-space:nowrap;font-variant-num
 </head>
 <body>
 <header><h1>EasyBanking To Actual</h1>
-<span id="conn" class="icon wait" role="img" aria-label="Connecting to Actual" title="Connecting to Actual"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500"/></svg></span>
+<span id="conn" class="icon wait" role="img" tabindex="0" aria-label="Connecting to Actual" data-tip="Connecting to Actual"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500"/></svg></span>
 <button id="gear" class="icon" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.200"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg></button></header>
 <p>Payees, accounts and saved choices come from your own server.</p>
 <label id="drop">Drop your bank export here, or choose a file<br><input id="file" type="file" accept=".csv"></label>
@@ -132,7 +135,7 @@ function match(bank,payees,saved){
 if(typeof document!=='undefined'){
   const $=id=>document.getElementById(id);let file,result;
   let payees=[],saved={},ready=false,own={},accounts=[];
-  const conn=(state,text)=>{const c=$('conn');c.className='icon '+state;c.title=text;c.setAttribute('aria-label',text)};
+  const conn=(state,text)=>{const c=$('conn');c.className='icon '+state;c.dataset.tip=text;c.setAttribute('aria-label',text)};
   $('gear').onclick=()=>$('settings').showModal();
   const iban=s=>s.replace(/\s/g,'').toUpperCase();
   const accountName=id=>accounts.find(a=>a.id===id)?.name;
@@ -261,15 +264,21 @@ if(typeof document!=='undefined'){
       const d=await call('/api/state');payees=d.payees;saved=d.saved;own=d.own;accounts=d.accounts;ready=true;
       $('account').replaceChildren(new Option('Choose an account',''),...d.accounts.map(a=>new Option(a.name,a.id)));
       $('target').replaceChildren(new Option('Actual account',''),...d.accounts.map(a=>new Option(a.name,a.id)));
-      showOwn();options();conn('ok','Connected to Actual');
+      showOwn();options();conn('ok','Connected to Actual. Checked at '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
       if(file)run();
-    }catch(e){conn('fail','Not connected to Actual');$('status').textContent='Cannot reach Actual: '+e.message}
+    }catch(e){conn('fail','Not connected to Actual: '+e.message);$('status').textContent='Cannot reach Actual: '+e.message}
   })();
   const pick=f=>{file=f;run()};
   $('file').onchange=e=>pick(e.target.files[0]);
   $('full').onchange=()=>{if(result){notes();draw()}};
   ondragover=e=>e.preventDefault();
-  ondrop=e=>{e.preventDefault();pick(e.dataTransfer.files[0])};
+  ondrop=e=>{
+    e.preventDefault();
+    const files=e.dataTransfer.files;
+    if(!files.length)return;
+    $('file').files=files; // shows the dropped file's name in the box
+    pick(files[0]);
+  };
   $('save').onclick=()=>{
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([toCSV(result.out.filter(r=>!r.skip))],{type:'text/csv'}));
