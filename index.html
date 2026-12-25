@@ -38,7 +38,7 @@ td:last-child,th:last-child{text-align:right;white-space:nowrap;font-variant-num
 </head>
 <body>
 <header><h1>EasyBanking To Actual</h1>
-<span id="conn" class="icon wait" role="img" tabindex="0" aria-label="Connecting to Actual" data-tip="Connecting to Actual"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500"/></svg></span>
+<button id="conn" class="icon wait" aria-label="Connecting to Actual" data-tip="Connecting to Actual"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500"/></svg></button>
 <button id="gear" class="icon" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.200"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg></button></header>
 <p>Payees, accounts and saved choices come from your own server.</p>
 <label id="drop">Drop your bank export here, or choose a file<br><input id="file" type="file" accept=".csv"></label>
@@ -258,16 +258,29 @@ if(typeof document!=='undefined'){
       $('status').textContent=`Done: ${d.added} added, ${d.updated} matched existing transactions.`;
     }catch(e){$('status').textContent='Import failed: '+e.message;$('send').disabled=false}
   };
-  (async()=>{
+  let checking=false;
+  async function check(){
+    if(checking)return;
+    checking=true;conn('wait','Checking the connection…');
+    const chosen=$('account').value;
     
     try{
       const d=await call('/api/state');payees=d.payees;saved=d.saved;own=d.own;accounts=d.accounts;ready=true;
       $('account').replaceChildren(new Option('Choose an account',''),...d.accounts.map(a=>new Option(a.name,a.id)));
       $('target').replaceChildren(new Option('Actual account',''),...d.accounts.map(a=>new Option(a.name,a.id)));
       showOwn();options();conn('ok','Connected to Actual. Checked at '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
-      if(file)run();
-    }catch(e){conn('fail','Not connected to Actual: '+e.message);$('status').textContent='Cannot reach Actual: '+e.message}
-  })();
+      $('account').value=chosen;
+      if(result){
+        result.out.forEach(r=>{if(!r.TransferTo&&!r.Payee)r.Payee=match(r.Bank,payees,saved)});
+        apply();
+        if(chosen)$('account').value=chosen;
+      }else if(file)run();
+      if($('status').textContent.startsWith('Cannot reach'))$('status').textContent='';
+    }catch(e){ready=false;conn('fail','Not connected to Actual: '+e.message);$('status').textContent='Cannot reach Actual: '+e.message;if(result)$('send').disabled=true}
+    checking=false;
+  }
+  $('conn').onclick=check;
+  check();
   const pick=f=>{file=f;run()};
   $('file').onchange=e=>pick(e.target.files[0]);
   $('full').onchange=()=>{if(result){notes();draw()}};
